@@ -47,9 +47,12 @@ print("""
 [Two-level hierarchy]
 
   Level 1: Centroidal MPC  (runs at ~20 Hz)
-    Input:  current state x = [c, v, L]
-    Output: desired CoM acceleration c_ddot_des
-            desired GRF  f_ref = [Fx, Fy, Fz]
+    Input:  current state x0 = [c, v, L]
+    Decision var: z = (x_{0:N}, u_{0:N-1})
+                  state x = [c, v, L],  control u = [f_1, f_2, ...]
+    Output passed to WBC (read off the optimal z*):
+      c_ddot_des  ← from state trajectory x*  (desired CoM motion)
+      f_ref       ← from control u*           (desired GRF)
 
   Level 2: Whole-Body Control WBC  (runs at ~250 Hz)
     Input:  c_ddot_des, f_ref, M, C, J_com, J_L, J_c from MuJoCo
@@ -62,9 +65,20 @@ print("""
 
 # ── 2. Why naive inverse dynamics fails ──────────────────────────────────────
 print("[Naive approach: inverse dynamics without contact]")
-print("  EOM: M*v_dot + C = tau_full")
+print("  Equation of Motion (EOM) for a floating-base robot:")
+print("      M(q) * v_dot + C(q,v) = S^T * tau + J_c^T * f")
+print("    M     : NV x NV  inertia matrix")
+print("    C     : NV       Coriolis + centrifugal + gravity (bias)")
+print("    v_dot : NV       generalized acceleration")
+print("    S^T   : NV x n_j selector (zeros on the 6 floating-base DoFs)")
+print("    tau   : n_j      joint torques (motor commands)")
+print("    J_c^T*f: NV      contact wrench mapped into generalized coords")
+print()
+print("  Naive shortcut: pretend there is no contact (drop J_c^T * f) and lump")
+print("  S^T*tau into a full-size 'tau_full' that includes the unactuated base:")
+print("      M * v_dot + C = tau_full        # WRONG when feet are loaded")
 print("  If we want c_ddot = c_ddot_des, find v_dot that achieves it...")
-print("  Then: tau = (M @ v_dot_naive + C)[6:]")
+print("  Then peel off the joint rows:  tau = (M @ v_dot + C)[6:]")
 print()
 
 # Suppose we want zero acceleration (stay still): c_ddot_des = 0
@@ -120,9 +134,20 @@ print("""
 [Input / output summary]
 
   FROM MPC:
-    c_ddot_des  (3,) desired CoM acceleration     ← from PD + MPC reference
-    L_dot_des   (3,) desired angular momentum rate ← from PD + MPC reference
-    f_ref       (3,) desired ground reaction force ← direct from MPC output
+    c_ddot_des  (3,) desired CoM acceleration     ← MPC feedforward + PD
+    L_dot_des   (3,) desired angular momentum rate ← MPC feedforward + PD
+    f_ref       (3,) desired ground reaction force ← direct from MPC u*
+
+    Note: the MPC state x = [c, v, L] has no acceleration slot.
+      Feedforward is recovered from the centroidal dynamics constraint
+      evaluated at the optimal contact forces u* = {f_i*}:
+          c_ddot_ref = (Σ f_i* − m g) / m
+          L_dot_ref  = Σ (p_i − c) × f_i*
+      (equivalently, finite-differencing v* and L* from x*.)
+      A PD on (c, v) and on L is added to track the reference between
+      MPC re-plans:
+          c_ddot_des = c_ddot_ref + Kp_c (c_ref − c) + Kd_c (v_ref − v)
+          L_dot_des  = L_dot_ref  + Kd_L (L_ref − L)
 
   FROM MuJoCo:
     M   (nv,nv) mass matrix          ← mj_fullM
