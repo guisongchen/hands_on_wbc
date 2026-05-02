@@ -6,17 +6,17 @@
 
 ## Running steps
 
-All steps run from the **parent** `single_leg_stand/` directory (not inside this repo):
+This repo is a self-contained `uv` project. From the repo root:
 
 ```bash
-uv run python hands_on_wbc/step01_wbc_concept.py
+uv run python codebase/step01_wbc_concept.py
 ```
 
-Swap `step01` for any step number (01–12).
+Swap `step01` for any step number (01–12). `uv run` syncs the venv from `uv.lock` automatically.
 
 ## Dependencies
 
-numpy, scipy, osqp (no lockfile — install via uv).
+numpy, scipy, osqp — declared in `pyproject.toml`, pinned in `uv.lock`. Add more with `uv add <pkg>`.
 
 ## Architecture
 
