@@ -141,6 +141,30 @@ MPC:
 - Equality (N blocks): dynamics rollout `x_{k+1} = A_k x_k + B_k u_k + d_k`, plus initial-condition pin `x_0 = x_meas`. Couples adjacent stages → block-bidiagonal sparsity.
 - Inequality: friction cone per `u_k`, contact schedule (zero `f_i` in swing), kinematic reachability of footsteps, optional state bounds.
 
+### What flows between them
+
+```
+            ┌────────────────── MPC (20 Hz) ──────────────────┐
+state ───►  │ z = (x*_{0:N}, u*_{0:N-1})                      │
+            │   x* — desired CoM/momentum trajectory          │
+            │   u* — desired contact force schedule           │
+            └─────────┬───────────────────────────────────────┘
+                      │   c_ddot_ref ← centroidal dyn @ u*
+                      │   L_dot_ref  ← centroidal dyn @ u*
+                      │   f_ref      ← u*[0]
+                      ▼
+            ┌──────────────── WBC (250 Hz) ────────────────────┐
+state ───►  │ z = (v_dot, f)                                   │
+            │   minimises task tracking + force tracking       │
+            │   subject to full-body dynamics + friction +     │
+            │   torque limits at the current instant           │
+            └─────────┬───────────────────────────────────────┘
+                      ▼
+                     τ → motors
+```
+
+Both layers receive the live state (the left arrows). The MPC's optimal `z*` is sliced into reference signals (`c_ddot_ref`, `L_dot_ref`, `f_ref`) that enter the WBC's cost as setpoints — see §3 for how `c_ddot_ref` and `L_dot_ref` are recovered from `z*`. The WBC then maps those references plus the full-body model into joint torques.
+
 ### One-line summary
 
 - **MPC** = small physics model (centroidal, 9-D), big QP **across time**, slow rate, *what to do next second*.
